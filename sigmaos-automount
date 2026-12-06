@@ -63,8 +63,21 @@ cmd_mount() {
         echo "$PROG: udisksctl not found" >&2; return 2; }
     local dev="${1:-}" mp="${2:-}"
     [[ -n "$dev" && -n "$mp" ]] || { echo "Usage: $PROG mount DEV MP" >&2; return 1; }
-    mkdir -p "$mp" 2>/dev/null || true
-    $SUDO "$UDISKSCTL" mount -b "$dev" && echo "mounted: $dev -> $mp"
+    [[ "$mp" == /* ]] || { echo "$PROG: mountpoint must be absolute" >&2; return 1; }
+    # udisksctl picks its own mountpoint (/run/media/$USER/...); if the
+    # caller asked for a specific MP we bind-mount it there afterwards.
+    local out actual
+    out=$("$UDISKSCTL" mount -b "$dev" 2>&1) || { echo "$PROG: $out" >&2; return 1; }
+    actual=$(printf '%s\n' "$out" | sed -n 's/.* at \(\/.*\)/\1/p' | head -1)
+    [[ -z "$actual" ]] && actual=$(findmnt -n -o TARGET -S "$dev" 2>/dev/null | head -1)
+    if [[ -z "$actual" ]]; then
+        echo "$PROG: mounted but could not determine mountpoint" >&2; return 1
+    fi
+    mkdir -p "$mp"
+    if [[ "$actual" != "$mp" ]]; then
+        $SUDO mount --bind "$actual" "$mp" || { echo "$PROG: bind mount failed" >&2; return 1; }
+    fi
+    echo "mounted: $dev -> $mp (via $actual)"
 }
 
 cmd_unmount() {
