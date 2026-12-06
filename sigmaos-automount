@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# sigmaos-automount — automount manager for SigmaOS.
+# fstab entries + udisks2/udisksctl helper mounts with atime/noatime options.
+# Inspired by fstab(5), GNOME Disks "Edit Mount Options", and udiskie.
+#
+# Commands:
+#   sigmaos-automount list           Mounted + fstab entries
+#   sigmaos-automount add DEV MP MP-OPTS   Add fstab entry (MP=/mnt/NAME)
+#   sigmaos-automount remove MP      Remove fstab entry by mountpoint
+#   sigmaos-automount mount DEV MP   Mount via udisksctl (no fstab edit)
+#   sigmaos-automount unmount DEV    Unmount via udisksctl
+#   -h, --help                       Show this help
+#
+# fstab mutations require sudo. Exit code: 0 ok, 1 usage, 2 udisksctl/fstab missing.
+
+set -u
+PROG="sigmaos-automount"
+UDISKSCTL="${SIGMAOS_UDISKSCTL:-udisksctl}"
+FSTAB="${SIGMAOS_FSTAB:-/etc/fstab}"
+SUDO="${SIGMAOS_SUDO:-sudo}"
+
+usage() {
+    cat <<EOF
+Usage: $PROG <command> [args]
+
+  list                    fstab entries + currently mounted
+  add DEV MP OPTS         Add fstab entry (e.g. add /dev/sdb1 /mnt/data defaults,noatime 0 2)
+  remove MP               Remove fstab entry by mountpoint
+  mount DEV MP            Mount device via udisksctl at MP
+  unmount DEV             Unmount device via udisksctl
+  -h, --help              Show this help
+EOF
+}
+
+have_fstab() { [[ -f "$FSTAB" ]] || { echo "$PROG: $FSTAB not found" >&2; return 2; }; }
+
+cmd_list() {
+    have_fstab || return 2
+    echo "=== fstab ==="; grep -vE '^\s*#|^\s*$' "$FSTAB" | head -20
+    echo "=== mounted ==="; findmnt -rn -o TARGET,SOURCE,FSTYPE | grep -vE '/(proc|sys|dev|run|snap)' | head -20
+}
+
+cmd_add() {
+    have_fstab || return 2
+    local dev="${1:-}" mp="${2:-}" opts="${3:-defaults,noatime}"
+    [[ -n "$dev" && -n "$mp" ]] || { echo "Usage: $PROG add DEV MP [OPTS]" >&2; return 1; }
+    [[ "$mp" == /* ]] || { echo "$PROG: mountpoint must be absolute" >&2; return 1; }
+    grep -q " $mp " "$FSTAB" && { echo "$PROG: $mp already in fstab" >&2; return 1; }
+    # fs type + dump/pass defaults; refine via blkid for common fs
+    local fstype; fstype=$(blkid -s TYPE -o value "$dev" 2>/dev/null || echo auto)
+    echo "$dev $mp $fstype $opts 0 2" | $SUDO tee -a "$FSTAB" >/dev/null && echo "added: $dev -> $mp ($fstype, $opts)"
+}
+
+cmd_remove() {
+    have_fstab || return 2
+    local mp="${1:-}"
+    [[ -n "$mp" ]] || { echo "Usage: $PROG remove MP" >&2; return 1; }
+    $SUDO sed -i "\\| $mp |d" "$FSTAB" && echo "removed fstab entry for $mp"
+}
+
+cmd_mount() {
+    command -v "$UDISKSCTL" >/dev/null 2>&1 || {
+        echo "$PROG: udisksctl not found" >&2; return 2; }
+    local dev="${1:-}" mp="${2:-}"
+    [[ -n "$dev" && -n "$mp" ]] || { echo "Usage: $PROG mount DEV MP" >&2; return 1; }
+    mkdir -p "$mp" 2>/dev/null || true
+    $SUDO "$UDISKSCTL" mount -b "$dev" && echo "mounted: $dev -> $mp"
+}
+
+cmd_unmount() {
+    command -v "$UDISKSCTL" >/dev/null 2>&1 || {
+        echo "$PROG: udisksctl not found" >&2; return 2; }
+    local dev="${1:-}"
+    [[ -n "$dev" ]] || { echo "Usage: $PROG unmount DEV" >&2; return 1; }
+    "$UDISKSCTL" unmount -b "$dev" && echo "unmounted: $dev"
+}
+
+case "${1:-list}" in
+    list)    cmd_list ;;
+    add)     shift; cmd_add "$@" ;;
+    remove)  shift; cmd_remove "$@" ;;
+    mount)   shift; cmd_mount "$@" ;;
+    unmount) shift; cmd_unmount "$@" ;;
+    -h|--help|help) usage; exit 0 ;;
+    "")      cmd_list ;;
+    *) echo "$PROG: unknown command: $1" >&2; usage >&2; exit 1 ;;
+esac
