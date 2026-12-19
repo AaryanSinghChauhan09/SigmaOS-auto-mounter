@@ -1,6 +1,6 @@
 ---
 name: sigmaos-auto-mounter-maintenance
-description: Maintain SigmaOS-auto-mounter (sigmaos): Automount manager — fstab entries + udisksctl mounts.
+description: "Maintain SigmaOS-auto-mounter (sigmaos): Automount manager — fstab entries + udisksctl mounts."
 ---
 
 # SigmaOS-auto-mounter Maintenance & Parity Skill
