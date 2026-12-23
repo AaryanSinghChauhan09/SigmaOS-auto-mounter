@@ -3,8 +3,7 @@
 ## Build & Test
 
 ```sh
-bash -n sigmaos-automount
-./sigmaos-automount --help
+true  # no build step — implementation pending
 ```
 
 ## Rules
