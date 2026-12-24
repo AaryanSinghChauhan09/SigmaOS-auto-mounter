@@ -1,6 +1,6 @@
 ---
 name: sigmaos-debian-mint-parity
-description: Debian trixie and Linux Mint parity rules for SigmaOS-auto-mounter (sigmaos, Rust).
+description: Debian trixie and Linux Mint parity rules for SigmaOS-auto-mounter (sigmaos, Shell).
 ---
 
 # SigmaOS-auto-mounter — Debian & Linux Mint Parity Skill
